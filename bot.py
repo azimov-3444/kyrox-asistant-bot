@@ -3,8 +3,10 @@ import json
 import logging
 import math
 import os
+import threading
 from collections import defaultdict
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, APIError, AuthenticationError, RateLimitError
@@ -558,6 +560,29 @@ async def post_init(application: Application) -> None:
     )
 
 
+def start_health_server() -> None:
+    """Render Web Service uchun PORT o'zgaruvchisi bo'lsa, kichik /health serverini ochadi."""
+    port_str = os.getenv("PORT", "").strip()
+    if not port_str.isdigit():
+        return
+    port = int(port_str)
+
+    class HealthHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"OK")
+
+        def log_message(self, format: str, *args) -> None:
+            return
+
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    logger.info("Health server ishga tushdi (port=%s)", port)
+
+
 def main() -> None:
     if not TELEGRAM_BOT_TOKEN:
         raise SystemExit(
@@ -567,6 +592,8 @@ def main() -> None:
         raise SystemExit(
             "Xatolik: .env faylda AI_API_KEY ko'rsatilmagan!"
         )
+
+    start_health_server()
 
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).post_init(post_init).build()
 
